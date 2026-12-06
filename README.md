@@ -100,6 +100,88 @@ sequenceDiagram
     API-->>C: status + summary + report_url
 ```
 
+### Diagrama de dependência entre os agentes
+
+Enquanto o diagrama de sequência mostra o fluxo **no tempo**, este mostra a **topologia de
+dependências** entre os agentes e os serviços compartilhados que eles usam.
+
+```mermaid
+flowchart TD
+    O["Orchestrator<br/>(services/orchestrator.py)"]
+    CO["CoordinatorAgent<br/>(agents/coordinator.py)"]
+    BA["BaseAgent (abstrato)<br/>(agents/base.py)"]
+    CS["CodeSmellAgent"]
+    CV["ConventionAgent"]
+    SE["SecretsAgent"]
+    RG["ReportGeneratorAgent"]
+
+    P["LLMProvider (interface)"]
+    FACT["factory.build_provider()"]
+    OP["OpenAIProvider"]
+    AP["AnthropicProvider"]
+    ORP["OpenRouterProvider"]
+
+    MASK["masking<br/>mask_secret · sanitize_text"]
+    ING["ingest.is_relevant_path"]
+    RR["report_renderer<br/>Jinja2 → HTML"]
+    REPO[("ScanRepository")]
+
+    subgraph ORCH["Orquestração"]
+        O
+        CO
+    end
+    subgraph SPEC["Agentes especialistas"]
+        CS
+        CV
+        SE
+    end
+    subgraph LLML["Camada de LLM"]
+        P
+        FACT
+        OP
+        AP
+        ORP
+    end
+    subgraph SVC["Serviços compartilhados"]
+        MASK
+        ING
+        RR
+    end
+
+    O -->|compõe| CO
+    O -->|compõe| RG
+    O -->|persiste via| REPO
+    CO -->|filtra arquivos| ING
+    CO -->|sanitiza achados| MASK
+    CO -.->|fan-out paralelo| CS
+    CO -.->|fan-out paralelo| CV
+    CO -.->|fan-out paralelo| SE
+
+    CS -->|extends| BA
+    CV -->|extends| BA
+    SE -->|extends| BA
+    BA -->|usa| P
+    SE -->|detecta + mascara| MASK
+    RG -->|renderiza| RR
+    RG -.->|resumo opcional| P
+
+    FACT -->|instancia| OP
+    FACT -->|instancia| AP
+    FACT -->|instancia| ORP
+    OP -.->|implementa| P
+    AP -.->|implementa| P
+    ORP -.->|implementa| P
+```
+
+**Legenda das arestas:**
+
+| Aresta | Significado |
+|---|---|
+| `-->` sólida | composição / uso direto |
+| `-.->` tracejada | fan-out, implementação ou uso opcional |
+| `-->|extends|` | herança de `BaseAgent` |
+| `-->|implementa|` | provider concreto implementando o `LLMProvider` |
+
 ### Fluxo por estágios (com o contrato que trafega)
 
 ```
