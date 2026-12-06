@@ -11,6 +11,35 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.finding import FindingModel
 from app.models.scan import Scan
 from app.schemas.agent_io import ConsolidatedReport, QualityGateResult, ScanSummary
+from app.schemas.findings import Finding, Severity
+
+# Peso por severidade — usado para ordenar os achados do mais grave ao mais leve.
+_SEVERITY_ORDER = {severity.value: severity.weight for severity in Severity}
+
+
+def to_finding(model: FindingModel) -> Finding:
+    """Converte um `FindingModel` (ORM) no schema canônico `Finding`."""
+    try:
+        metadata = json.loads(model.metadata_json or "{}")
+    except (TypeError, ValueError):
+        metadata = {}
+    if not isinstance(metadata, dict):
+        metadata = {}
+    return Finding(
+        id=model.id,
+        category=model.category,  # type: ignore[arg-type]
+        rule_id=model.rule_id,
+        severity=model.severity,  # type: ignore[arg-type]
+        title=model.title,
+        description=model.description,
+        file=model.file,
+        line_start=model.line_start,
+        line_end=model.line_end,
+        code_snippet=model.code_snippet,
+        suggestion=model.suggestion,
+        agent=model.agent,
+        metadata=metadata,
+    )
 
 
 class ScanRepository:
@@ -49,6 +78,22 @@ class ScanRepository:
 
     async def get_scan(self, scan_id: str) -> Scan | None:
         return await self.session.get(Scan, scan_id)
+
+    async def list_findings(self, scan_id: str) -> list[Finding]:
+        """Retorna os achados de um scan ordenados por severidade (mais grave primeiro)."""
+        result = await self.session.execute(
+            select(FindingModel).where(FindingModel.scan_id == scan_id)
+        )
+        models = list(result.scalars().all())
+        models.sort(
+            key=lambda m: (
+                -_SEVERITY_ORDER.get(m.severity, 0),
+                m.file or "",
+                m.line_start or 0,
+                m.rule_id or "",
+            )
+        )
+        return [to_finding(model) for model in models]
 
     async def finalize_scan(
         self,

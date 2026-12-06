@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from tests.conftest import AUTH, make_zip
+import json
+
+from tests.conftest import AUTH, DIFF_WITH_SECRET, make_zip
 
 SIMPLE_DIFF = """diff --git a/src/app.py b/src/app.py
 index 0000000..1111111 100644
@@ -65,6 +67,63 @@ async def test_auth_required(client):
 
     bad = await client.post("/api/v1/scans", json={"diff": SIMPLE_DIFF}, headers={"Authorization": "Bearer wrong"})
     assert bad.status_code == 403
+
+
+async def test_get_scan_findings_returns_ordered_structured_findings(client):
+    resp = await client.post(
+        "/api/v1/scans",
+        json={"diff": SIMPLE_DIFF, "repo": "org/repo", "branch": "main"},
+        headers=AUTH,
+    )
+    assert resp.status_code == 202
+    scan_id = resp.json()["scan_id"]
+
+    findings_resp = await client.get(f"/api/v1/scans/{scan_id}/findings", headers=AUTH)
+    assert findings_resp.status_code == 200
+    body = findings_resp.json()
+
+    assert body["scan_id"] == scan_id
+    assert body["status"] in {"passed", "failed"}
+    assert body["report_url"] == f"http://testserver/reports/{scan_id}"
+    assert body["findings"]
+    assert body["summary"]["total"] == len(body["findings"])
+
+    # Achados por severidade (mais grave primeiro).
+    order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+    severities = [f["severity"] for f in body["findings"]]
+    assert severities == sorted(severities, key=lambda s: order[s])
+
+    categories = {f["category"] for f in body["findings"]}
+    assert {"code_smell", "convention"} & categories
+
+    first = body["findings"][0]
+    for key in ("id", "rule_id", "title", "file", "suggestion", "agent"):
+        assert key in first
+
+
+async def test_scan_findings_masks_secrets(client):
+    resp = await client.post(
+        "/api/v1/scans",
+        json={"diff": DIFF_WITH_SECRET, "repo": "org/secret-repo"},
+        headers=AUTH,
+    )
+    scan_id = resp.json()["scan_id"]
+
+    body = (await client.get(f"/api/v1/scans/{scan_id}/findings", headers=AUTH)).json()
+    blob = json.dumps(body)
+
+    # O valor cru nunca aparece nos achados estruturados.
+    assert "sk-proj-abc123def456ghi789jkl012mno345pqr678" not in blob
+    assert "sk-proj-****678" in blob
+
+    secrets = [f for f in body["findings"] if f["category"] == "secret"]
+    assert secrets
+    assert body["summary"]["secrets"] == len(secrets)
+
+
+async def test_get_unknown_scan_findings_returns_404(client):
+    resp = await client.get("/api/v1/scans/does-not-exist/findings", headers=AUTH)
+    assert resp.status_code == 404
 
 
 async def test_get_unknown_scan_returns_404(client):

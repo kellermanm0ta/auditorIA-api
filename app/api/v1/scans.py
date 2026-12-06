@@ -10,8 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_orchestrator, get_session, require_token
 from app.db.repository import ScanRepository
+from app.models.scan import Scan
 from app.schemas.agent_io import QualityGateResult, ScanMetadata, ScanSummary
-from app.schemas.scan import ScanCreateResponse, ScanStatusResponse
+from app.schemas.scan import ScanCreateResponse, ScanFindingsResponse, ScanStatusResponse
 from app.services.ingest import IngestError, enforce_total_limit, extract_zip, parse_diff
 from app.services.language import detect_language
 
@@ -79,6 +80,19 @@ async def _read_request(request: Request) -> tuple[bytes | None, str | None, dic
 
     metadata_raw = {**body, **(body.get("metadata") or {})}
     return None, body.get("diff"), metadata_raw
+
+
+def _parse_summary_and_gate(scan: Scan) -> tuple[ScanSummary, QualityGateResult]:
+    """Desserializa o resumo e o veredito do Quality Gate persistidos no scan."""
+    try:
+        summary = ScanSummary.model_validate_json(scan.summary_json or "{}")
+    except Exception:  # noqa: BLE001
+        summary = ScanSummary()
+    try:
+        quality_gate = QualityGateResult.model_validate_json(scan.quality_gate_json or "{}")
+    except Exception:  # noqa: BLE001
+        quality_gate = QualityGateResult()
+    return summary, quality_gate
 
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED, response_model=ScanCreateResponse)
@@ -153,14 +167,7 @@ async def get_scan(
     if scan is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Scan não encontrado.")
 
-    try:
-        summary = ScanSummary.model_validate_json(scan.summary_json or "{}")
-    except Exception:  # noqa: BLE001
-        summary = ScanSummary()
-    try:
-        quality_gate = QualityGateResult.model_validate_json(scan.quality_gate_json or "{}")
-    except Exception:  # noqa: BLE001
-        quality_gate = QualityGateResult()
+    summary, quality_gate = _parse_summary_and_gate(scan)
 
     return ScanStatusResponse(
         scan_id=scan.id,
@@ -172,4 +179,33 @@ async def get_scan(
         error=scan.error,
         created_at=scan.created_at,
         updated_at=scan.updated_at,
+    )
+
+
+@router.get("/{scan_id}/findings", response_model=ScanFindingsResponse)
+async def get_scan_findings(
+    scan_id: str,
+    request: Request,
+    _: None = Depends(require_token),
+    session: AsyncSession = Depends(get_session),
+) -> ScanFindingsResponse:
+    """Retorna os achados estruturados de um scan (code smells, convenções e segredos já mascarados)."""
+    settings = request.app.state.settings
+    repo = ScanRepository(session)
+    scan = await repo.get_scan(scan_id)
+    if scan is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Scan não encontrado.")
+
+    summary, quality_gate = _parse_summary_and_gate(scan)
+    findings = await repo.list_findings(scan_id)
+
+    return ScanFindingsResponse(
+        scan_id=scan.id,
+        status=scan.status,  # type: ignore[arg-type]
+        summary=summary,
+        quality_gate=quality_gate,
+        report_url=settings.report_url(scan.id),
+        language=scan.language,
+        error=scan.error,
+        findings=findings,
     )

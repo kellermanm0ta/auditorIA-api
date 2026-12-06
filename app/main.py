@@ -24,6 +24,7 @@ Serviço de análise estática de código impulsionado por agentes de IA.
 
 - **POST /api/v1/scans** — envia código (zip ou diff) e inicia a análise (202).
 - **GET /api/v1/scans/{scan_id}** — status, resumo e URL do relatório.
+- **GET /api/v1/scans/{scan_id}/findings** — achados estruturados do scan.
 - **GET /reports/{scan_id}** — dashboard HTML interativo.
 """
 
