@@ -21,13 +21,15 @@ class OpenRouterProvider:
     async def complete_json(self, *, system: str, user: str, schema: dict[str, Any]) -> dict[str, Any]:
         import json
 
+        from app.llm.openai_provider import with_schema_instruction
+
         try:
             resp = await self._client.chat.completions.create(
                 model=self._model,
                 temperature=0,
                 response_format={"type": "json_object"},
                 messages=[
-                    {"role": "system", "content": system + "\nResponda APENAS com JSON válido."},
+                    {"role": "system", "content": with_schema_instruction(system, schema)},
                     {"role": "user", "content": user},
                 ],
             )

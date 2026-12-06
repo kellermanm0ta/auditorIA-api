@@ -20,6 +20,8 @@ Regras:
 - Use rule_id no formato CV-<TEMA> (ex.: CV-NAMING, CV-TYPING, CV-STRUCTURE).
 - Seja específico e só aponte violações reais no trecho fornecido.
 - Em 'suggestion', descreva a correção de forma acionável.
+- NÃO reporte segredos/credenciais (chaves de API, tokens, senhas) — há um agente
+  dedicado a isso; foque em convenções e boas práticas.
 - Se não houver achados, retorne {"findings": []}."""
 
 

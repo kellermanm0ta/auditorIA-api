@@ -8,6 +8,17 @@ from typing import Any
 from app.llm.base import LLMError
 
 
+def with_schema_instruction(system: str, schema: dict[str, Any]) -> str:
+    """Anexa o JSON Schema à instrução do sistema (provedores que não usam schema nativo)."""
+    return (
+        f"{system}\n\n"
+        "Responda APENAS com um objeto JSON válido, aderente a este JSON Schema. "
+        "Cada item de 'findings' DEVE conter os campos 'rule_id', 'severity', 'title' e 'file' "
+        "(use 'line_start'/'line_end' para as linhas):\n"
+        f"{json.dumps(schema, ensure_ascii=False)}"
+    )
+
+
 class OpenAIProvider:
     name = "openai"
 
@@ -24,7 +35,7 @@ class OpenAIProvider:
                 temperature=0,
                 response_format={"type": "json_object"},
                 messages=[
-                    {"role": "system", "content": system},
+                    {"role": "system", "content": with_schema_instruction(system, schema)},
                     {"role": "user", "content": user},
                 ],
             )

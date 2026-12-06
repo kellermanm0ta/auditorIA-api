@@ -13,7 +13,7 @@ from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt,
 from app.config import Settings
 from app.llm.base import LLMProvider
 from app.schemas.agent_io import AgentResult, ScanContext
-from app.schemas.findings import AgentFinding, AgentOutput, Category, Finding
+from app.schemas.findings import AgentFinding, Category, Finding
 
 logger = logging.getLogger(__name__)
 
@@ -129,18 +129,44 @@ class BaseAgent(ABC):
             "required": ["findings"],
         }
 
-    def parse(self, data: dict[str, Any]) -> list[Finding]:
-        """Converte a saída bruta do LLM em ``Finding`` canônicos."""
-        try:
-            output = AgentOutput.model_validate(data)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Saída inválida do agente %s: %s", self.name, exc)
-            return []
+    def parse(self, data: Any) -> list[Finding]:
+        """Converte a saída bruta do LLM em ``Finding`` canônicos.
 
+        Valida **item a item**: um achado malformado é descartado (com log), sem
+        derrubar os demais. Antes, uma única inconsistência de schema zerava o lote
+        inteiro silenciosamente.
+        """
+        items = self._extract_items(data)
         findings: list[Finding] = []
-        for item in output.findings:
-            findings.append(self._to_finding(item))
+        dropped = 0
+        for item in items:
+            try:
+                parsed = AgentFinding.model_validate(item)
+            except Exception as exc:  # noqa: BLE001 — descarta só o item ruim
+                dropped += 1
+                logger.warning(
+                    "Item inválido do agente %s descartado: %s | item=%s",
+                    self.name,
+                    exc,
+                    str(item)[:200],
+                )
+                continue
+            findings.append(self._to_finding(parsed))
+        if dropped:
+            logger.warning("Agente %s: %d item(ns) descartado(s) no parsing.", self.name, dropped)
         return findings
+
+    @staticmethod
+    def _extract_items(data: Any) -> list[Any]:
+        """Extrai a lista de achados, aceitando diferentes chaves/formatos."""
+        if isinstance(data, list):
+            return data
+        if isinstance(data, dict):
+            for key in ("findings", "results", "issues", "problems", "items"):
+                value = data.get(key)
+                if isinstance(value, list):
+                    return value
+        return []
 
     def _to_finding(self, item: AgentFinding) -> Finding:
         rule_id = item.rule_id or self.rule_prefix

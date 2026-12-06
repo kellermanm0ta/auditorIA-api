@@ -93,19 +93,24 @@
 
     <!-- Agentes -->
     <section class="rounded-2xl bg-white shadow-sm border border-slate-200 p-6">
-      <h2 class="text-lg font-semibold mb-3">Agentes</h2>
+      <div class="mb-3">
+        <h2 class="text-lg font-semibold">Agentes</h2>
+        <p class="text-xs text-slate-500">Status de execução de cada agente (não é o veredito do Quality Gate).</p>
+      </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {% set agent_labels = {'code_smell': 'Code Smell', 'convention': 'Convenção', 'secrets': 'Secrets'} %}
+        {% set status_labels = {'ok': 'executado', 'error': 'falhou', 'skipped': 'bypass'} %}
         {% for agent in report.agents %}
           {% set tone = {'ok': 'emerald', 'error': 'red', 'skipped': 'slate'}.get(agent.status, 'slate') %}
           <div class="rounded-xl border border-slate-200 p-4">
             <div class="flex items-center justify-between gap-2">
-              <span class="font-mono text-sm">{{ agent.agent }}</span>
-              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-{{ tone }}-100 text-{{ tone }}-700">{{ agent.status }}</span>
+              <span class="font-medium text-sm">{{ agent_labels.get(agent.agent, agent.agent) }}</span>
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-{{ tone }}-100 text-{{ tone }}-700">{{ status_labels.get(agent.status, agent.status) }}</span>
             </div>
             <p class="text-xs text-slate-500 mt-2">
-              {% if agent.status == 'ok' %}{{ agent.findings | length }} achado(s) · {{ agent.duration_ms }} ms
-              {% elif agent.status == 'skipped' %}Desabilitado por configuração (bypass)
-              {% else %}Erro: {{ agent.error }}{% endif %}
+              {% if agent.status == 'skipped' %}Desabilitado por configuração (bypass)
+              {% elif agent.status == 'error' %}Erro: {{ agent.error }}
+              {% else %}{{ agent.findings | length }} achado(s) · {{ agent.duration_ms }} ms{% endif %}
             </p>
           </div>
         {% endfor %}

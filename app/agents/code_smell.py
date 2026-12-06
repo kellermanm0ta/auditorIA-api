@@ -21,6 +21,8 @@ Regras:
 - Seja objetivo e acione apenas problemas reais e verificáveis no trecho fornecido.
 - Em 'suggestion', descreva a correção de forma acionável.
 - Em 'code_snippet', inclua apenas o trecho relevante (poucas linhas).
+- NÃO reporte segredos/credenciais (chaves de API, tokens, senhas) — há um agente
+  dedicado a isso; foque em manutenibilidade.
 - Se não houver achados, retorne {"findings": []}."""
 
 

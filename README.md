@@ -202,6 +202,9 @@ flowchart TD
 
 - **Isolamento de falhas:** cada especialista roda dentro de `BaseAgent.run()` e devolve um
   `AgentResult` com `status = ok | error`; uma falha (ex.: erro do LLM) **não** derruba os demais.
+- **Parsing tolerante:** as saídas do LLM são normalizadas (aliases como `line` → `line_start`,
+  severidade em pt/en, `title` derivado) e validadas **item a item** — um achado malformado é
+  descartado isoladamente, sem zerar o lote.
 - **Retry com backoff:** cada chamada de LLM usa `tenacity` (`LLM_MAX_RETRIES`, backoff exponencial).
 - **Concorrência limitada:** um `asyncio.Semaphore` (`LLM_MAX_CONCURRENCY`) controla quantas chamadas
   de LLM acontecem ao mesmo tempo.

@@ -94,6 +94,7 @@ class CoordinatorAgent:
         for result in results:
             findings.extend(result.findings)
 
+        findings = self._drop_cross_category_secrets(findings)
         findings = self._sanitize(findings)
         findings = self._dedupe(findings)
         findings.sort(key=lambda f: (-f.severity.weight, f.file, f.line_start or 0))
@@ -126,6 +127,23 @@ class CoordinatorAgent:
         if config.quality_gate.fail_on_critical and critical > 0:
             reasons.append(f"{critical} problema(s) de severidade crítica")
         return QualityGateResult(passed=not reasons, reasons=reasons)
+
+    @staticmethod
+    def _drop_cross_category_secrets(findings: list[Finding]) -> list[Finding]:
+        """Remove de agentes não-secret os achados cujo trecho contém um segredo.
+
+        Evita duplicidade: o agente Secrets é a fonte de verdade para credenciais.
+        """
+        kept: list[Finding] = []
+        for finding in findings:
+            if finding.category != Category.secret:
+                text = " ".join(
+                    filter(None, (finding.code_snippet, finding.description, finding.title))
+                )
+                if text and sanitize_text(text) != text:  # o mascaramento alteraria -> é segredo
+                    continue
+            kept.append(finding)
+        return kept
 
     @staticmethod
     def _sanitize(findings: list[Finding]) -> list[Finding]:
