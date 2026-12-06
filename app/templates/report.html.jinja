@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Relatório de Análise — {{ report.scan_id }}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    details > summary { list-style: none; cursor: pointer; }
+    details > summary::-webkit-details-marker { display: none; }
+    .code-block { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased">
+
+  {% set s = report.summary %}
+  {% set gate = report.quality_gate %}
+
+  <!-- Header -->
+  <header class="bg-slate-900 text-white shadow">
+    <div class="max-w-7xl mx-auto px-6 py-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-bold tracking-tight">Relatório de Análise Estática</h1>
+        <p class="text-slate-400 text-sm mt-1">
+          Scan <span class="font-mono">{{ report.scan_id }}</span>
+          &middot; linguagem <span class="font-semibold">{{ report.language }}</span>
+          &middot; modo <span class="font-semibold">{{ report.mode }}</span>
+        </p>
+      </div>
+      <div class="flex items-center gap-3">
+        {% if report.status == 'passed' %}
+          <span class="inline-flex items-center gap-2 rounded-full bg-emerald-500/15 text-emerald-300 px-4 py-1.5 text-sm font-semibold">
+            ✔ Quality Gate aprovado
+          </span>
+        {% else %}
+          <span class="inline-flex items-center gap-2 rounded-full bg-red-500/15 text-red-300 px-4 py-1.5 text-sm font-semibold">
+            ✖ Quality Gate reprovado
+          </span>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-6 py-8 space-y-8">
+
+    <!-- Quality Gate -->
+    <section class="rounded-2xl bg-white shadow-sm border border-slate-200 p-6">
+      <div class="flex items-start gap-4">
+        <div class="h-11 w-11 shrink-0 rounded-full grid place-items-center
+                    {% if gate.passed %}bg-emerald-100 text-emerald-700{% else %}bg-red-100 text-red-700{% endif %}">
+          <span class="text-xl">{% if gate.passed %}✔{% else %}✖{% endif %}</span>
+        </div>
+        <div>
+          <h2 class="text-lg font-semibold">Quality Gate</h2>
+          {% if gate.passed %}
+            <p class="text-sm text-slate-600">Nenhum bloqueio crítico encontrado.</p>
+          {% else %}
+            <ul class="mt-1 space-y-1 text-sm text-red-700">
+              {% for reason in gate.reasons %}
+                <li>• {{ reason }}</li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+        </div>
+      </div>
+      {% if narrative %}
+        <p class="mt-4 text-sm text-slate-700 border-t border-slate-100 pt-4">{{ narrative }}</p>
+      {% endif %}
+    </section>
+
+    <!-- Resumo executivo -->
+    <section>
+      <h2 class="text-lg font-semibold mb-3">Resumo executivo</h2>
+      <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        {% set cards = [
+          ('Total', s.total, 'bg-slate-800'),
+          ('Segredos', s.secrets, 'bg-red-600'),
+          ('Code smells', s.code_smells, 'bg-violet-600'),
+          ('Convenções', s.conventions, 'bg-cyan-600'),
+          ('Críticos', s.by_severity.get('critical', 0), 'bg-orange-600'),
+          ('Altos', s.by_severity.get('high', 0), 'bg-amber-600')
+        ] %}
+        {% for label, value, color in cards %}
+          <div class="rounded-2xl bg-white shadow-sm border border-slate-200 p-4">
+            <p class="text-xs uppercase tracking-wide text-slate-500">{{ label }}</p>
+            <p class="text-3xl font-bold mt-1 {{ color | replace('bg-', 'text-') }}">{{ value }}</p>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <!-- Gráficos -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div class="rounded-2xl bg-white shadow-sm border border-slate-200 p-6">
+        <h3 class="font-semibold mb-4">Distribuição por severidade</h3>
+        <div class="h-64"><canvas id="severityChart"></canvas></div>
+      </div>
+      <div class="rounded-2xl bg-white shadow-sm border border-slate-200 p-6">
+        <h3 class="font-semibold mb-4">Distribuição por categoria</h3>
+        <div class="h-64"><canvas id="categoryChart"></canvas></div>
+      </div>
+    </section>
+
+    <!-- Metadados -->
+    <section class="rounded-2xl bg-white shadow-sm border border-slate-200 p-6">
+      <h2 class="text-lg font-semibold mb-3">Metadados do scan</h2>
+      <dl class="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+        <div><dt class="text-slate-500">Repositório</dt><dd class="font-medium break-all">{{ report.metadata.repo or '—' }}</dd></div>
+        <div><dt class="text-slate-500">Branch</dt><dd class="font-medium break-all">{{ report.metadata.branch or '—' }}</dd></div>
+        <div><dt class="text-slate-500">Commit</dt><dd class="font-mono break-all">{{ report.metadata.commit_sha or '—' }}</dd></div>
+        <div><dt class="text-slate-500">PR</dt><dd class="font-medium">{{ report.metadata.pr_number or '—' }}</dd></div>
+      </dl>
+    </section>
+
+    <!-- Achados -->
+    <section>
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-3">
+        <h2 class="text-lg font-semibold">Achados <span id="countLabel" class="text-slate-400 font-normal"></span></h2>
+        <div class="flex flex-wrap gap-2">
+          <select id="filterSeverity" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+            <option value="">Todas as severidades</option>
+            <option value="critical">Crítico</option>
+            <option value="high">Alto</option>
+            <option value="medium">Médio</option>
+            <option value="low">Baixo</option>
+            <option value="info">Informativo</option>
+          </select>
+          <select id="filterCategory" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+            <option value="">Todas as categorias</option>
+            <option value="secret">Segredos</option>
+            <option value="code_smell">Code smells</option>
+            <option value="convention">Convenções</option>
+          </select>
+          <input id="filterText" type="search" placeholder="Buscar arquivo, título, regra..."
+                 class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm w-64" />
+        </div>
+      </div>
+
+      <div id="findings" class="space-y-3"></div>
+      <p id="emptyState" class="hidden text-center text-slate-500 py-10">Nenhum achado corresponde aos filtros.</p>
+    </section>
+  </main>
+
+  <footer class="max-w-7xl mx-auto px-6 py-8 text-center text-xs text-slate-400">
+    Gerado por auditorIA-api em {{ report.generated_at.strftime('%Y-%m-%d %H:%M:%S UTC') }}
+  </footer>
+
+  <script id="report-data" type="application/json">{{ report_json | safe }}</script>
+  <script>
+    const REPORT = JSON.parse(document.getElementById('report-data').textContent);
+    const SEVERITY_COLORS = { critical: '#dc2626', high: '#ea580c', medium: '#d97706', low: '#2563eb', info: '#6b7280' };
+    const CATEGORY_COLORS = { code_smell: '#7c3aed', convention: '#0891b2', secret: '#dc2626' };
+    const SEVERITY_LABELS = { critical: 'Crítico', high: 'Alto', medium: 'Médio', low: 'Baixo', info: 'Informativo' };
+    const CATEGORY_LABELS = { code_smell: 'Code smell', convention: 'Convenção', secret: 'Segredo' };
+
+    function escapeHtml(str) {
+      return String(str ?? '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+
+    // ── Gráficos ──────────────────────────────────────────────────────
+    function buildCharts() {
+      const sevEntries = Object.keys(SEVERITY_LABELS).map((k) => REPORT.summary.by_severity[k] || 0);
+      new Chart(document.getElementById('severityChart'), {
+        type: 'doughnut',
+        data: {
+          labels: Object.values(SEVERITY_LABELS),
+          datasets: [{ data: sevEntries, backgroundColor: Object.values(SEVERITY_COLORS), borderWidth: 0 }],
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } },
+      });
+
+      const catData = {
+        'Code smell': REPORT.summary.code_smells,
+        'Convenção': REPORT.summary.conventions,
+        'Segredo': REPORT.summary.secrets,
+      };
+      new Chart(document.getElementById('categoryChart'), {
+        type: 'bar',
+        data: {
+          labels: Object.keys(catData),
+          datasets: [{
+            data: Object.values(catData),
+            backgroundColor: ['#7c3aed', '#0891b2', '#dc2626'],
+            borderRadius: 6,
+          }],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+        },
+      });
+    }
+
+    // ── Render dos achados ────────────────────────────────────────────
+    function findingCard(f) {
+      const sevColor = SEVERITY_COLORS[f.severity] || '#6b7280';
+      const catColor = CATEGORY_COLORS[f.category] || '#6b7280';
+      const masked = f.metadata && f.metadata.masked_value
+        ? `<p class="text-xs text-red-600 mt-2">Valor mascarado: <span class="font-mono">${escapeHtml(f.metadata.masked_value)}</span></p>` : '';
+      return `
+        <details class="rounded-xl bg-white shadow-sm border border-slate-200 overflow-hidden">
+          <summary class="flex items-start gap-3 p-4 hover:bg-slate-50">
+            <span class="mt-0.5 inline-block h-2.5 w-2.5 rounded-full shrink-0" style="background:${sevColor}"></span>
+            <div class="flex-1 min-w-0">
+              <p class="font-semibold text-slate-900">${escapeHtml(f.title)}</p>
+              <p class="text-xs text-slate-500 mt-0.5 font-mono break-all">${escapeHtml(f.file)}${f.line_start ? ':' + f.line_start : ''}</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full" style="background:${catColor}1a;color:${catColor}">${CATEGORY_LABELS[f.category] || f.category}</span>
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full" style="background:${sevColor}1a;color:${sevColor}">${SEVERITY_LABELS[f.severity] || f.severity}</span>
+              <code class="text-[11px] text-slate-400">${escapeHtml(f.rule_id)}</code>
+            </div>
+          </summary>
+          <div class="px-4 pb-4 border-t border-slate-100">
+            ${f.description ? `<p class="text-sm text-slate-700 mt-3">${escapeHtml(f.description)}</p>` : ''}
+            ${masked}
+            ${f.code_snippet ? `<pre class="code-block mt-3 overflow-x-auto rounded-lg bg-slate-900 text-slate-100 p-3"><code>${escapeHtml(f.code_snippet)}</code></pre>` : ''}
+            ${f.suggestion ? `<div class="mt-3 rounded-lg bg-emerald-50 border border-emerald-100 p-3"><p class="text-xs font-semibold text-emerald-700 uppercase tracking-wide">Sugestão de correção</p><p class="text-sm text-emerald-900 mt-1">${escapeHtml(f.suggestion)}</p></div>` : ''}
+            <p class="text-[11px] text-slate-400 mt-3">Agente: <span class="font-mono">${escapeHtml(f.agent)}</span></p>
+          </div>
+        </details>`;
+    }
+
+    function applyFilters() {
+      const sev = document.getElementById('filterSeverity').value;
+      const cat = document.getElementById('filterCategory').value;
+      const text = document.getElementById('filterText').value.trim().toLowerCase();
+
+      const filtered = (REPORT.findings || []).filter((f) => {
+        if (sev && f.severity !== sev) return false;
+        if (cat && f.category !== cat) return false;
+        if (text) {
+          const hay = `${f.title} ${f.file} ${f.rule_id} ${f.description}`.toLowerCase();
+          if (!hay.includes(text)) return false;
+        }
+        return true;
+      });
+
+      const container = document.getElementById('findings');
+      container.innerHTML = filtered.map(findingCard).join('');
+      document.getElementById('emptyState').classList.toggle('hidden', filtered.length > 0);
+      document.getElementById('countLabel').textContent = `(${filtered.length} de ${(REPORT.findings || []).length})`;
+    }
+
+    buildCharts();
+    applyFilters();
+    ['filterSeverity', 'filterCategory', 'filterText'].forEach((id) =>
+      document.getElementById(id).addEventListener('input', applyFilters));
+  </script>
+</body>
+</html>

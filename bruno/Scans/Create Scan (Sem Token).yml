@@ -1,0 +1,27 @@
+info:
+  name: Create Scan (Sem Token)
+  type: http
+  seq: 5
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/scans"
+  auth:
+    type: none
+  body:
+    type: form-urlencoded
+    data:
+      - name: repo
+        value: org/exemplo
+      - name: diff
+        value: "diff --git a/a.py b/a.py"
+  runtime:
+    scripts:
+      - type: tests
+        code: |-
+          test("401 Unauthorized", function() {
+            expect(res.status).to.equal(401);
+          });
+
+settings:
+  encodeUrl: true

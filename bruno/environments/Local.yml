@@ -1,0 +1,11 @@
+name: Local
+variables:
+  - name: baseUrl
+    value: http://localhost:8000
+    description: ""
+  - secret: true
+    name: token
+    description: ""
+  - name: scanId
+    value: a691c92e-e544-4531-93b2-f526c794aeb0
+    description: ""

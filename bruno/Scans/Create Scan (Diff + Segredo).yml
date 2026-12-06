@@ -1,0 +1,39 @@
+info:
+  name: Create Scan (Diff + Segredo)
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/scans"
+  body:
+    type: form-urlencoded
+    data:
+      - name: repo
+        value: org/exemplo
+      - name: branch
+        value: feature/segredo
+      - name: diff
+        value: |-
+          diff --git a/src/config.py b/src/config.py
+          index 0000000..2222222 100644
+          --- a/src/config.py
+          +++ b/src/config.py
+          @@ -1,2 +1,4 @@
+           import os
+          +OPENAI_API_KEY = "sk-proj-abc123def456ghi789jkl012mno345pqr678"
+          +DB_PASSWORD = "supersecretvalue123"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.status === 202 && res.body.scan_id) {
+          bru.setVar("scanId", res.body.scan_id);
+        }
+
+settings:
+  encodeUrl: true

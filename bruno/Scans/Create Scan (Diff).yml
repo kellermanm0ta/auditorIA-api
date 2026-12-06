@@ -1,0 +1,55 @@
+info:
+  name: Create Scan (Diff)
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/scans"
+  body:
+    type: form-urlencoded
+    data:
+      - name: repo
+        value: org/exemplo
+      - name: branch
+        value: main
+      - name: commit_sha
+        value: abc123
+      - name: pr_number
+        value: "42"
+      - name: diff
+        value: |-
+          diff --git a/src/app.py b/src/app.py
+          index 0000000..1111111 100644
+          --- a/src/app.py
+          +++ b/src/app.py
+          @@ -1,3 +1,7 @@
+           import os
+           
+          +def process(data):
+          +    val = data[0]
+          +    if val is None:
+          +        return None
+          +    return val
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.status === 202 && res.body.scan_id) {
+          bru.setVar("scanId", res.body.scan_id);
+        }
+    - type: tests
+      code: |-
+        test("202 Accepted", function() {
+          expect(res.status).to.equal(202);
+        });
+        test("retorna scan_id", function() {
+          expect(res.body).to.have.property("scan_id");
+        });
+
+settings:
+  encodeUrl: true

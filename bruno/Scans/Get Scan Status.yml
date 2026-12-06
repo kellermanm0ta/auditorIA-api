@@ -1,0 +1,29 @@
+info:
+  name: Get Scan Status
+  type: http
+  seq: 6
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/scans/{{scanId}}"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("200 OK", function() {
+          expect(res.status).to.equal(200);
+        });
+        test("status valido", function() {
+          expect(["processing", "passed", "failed"]).to.include(res.body.status);
+        });
+        test("tem summary e report_url", function() {
+          expect(res.body).to.have.property("summary");
+          expect(res.body).to.have.property("report_url");
+        });
+
+settings:
+  encodeUrl: true

@@ -1,0 +1,45 @@
+info:
+  name: Create Scan (Zip)
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/scans"
+  body:
+    type: multipart-form
+    data:
+      - name: repo
+        type: text
+        value: org/exemplo
+      - name: branch
+        type: text
+        value: main
+      - name: source
+        type: file
+        value:
+          - /home/kellerman/Projetos/backend/gen-ai-for-java-devs/vertex-ai-rest-api/vertex-ai-rest-api.zip
+        contentType: application/zip
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        if (res.status === 202 && res.body.scan_id) {
+          bru.setVar("scanId", res.body.scan_id);
+        }
+    - type: tests
+      code: |-
+        test("202 Accepted", function() {
+          expect(res.status).to.equal(202);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

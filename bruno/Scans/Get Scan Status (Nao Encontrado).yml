@@ -1,0 +1,22 @@
+info:
+  name: Get Scan Status (Nao Encontrado)
+  type: http
+  seq: 7
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/scans/nao-existe"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("404 Not Found", function() {
+          expect(res.status).to.equal(404);
+        });
+
+settings:
+  encodeUrl: true
