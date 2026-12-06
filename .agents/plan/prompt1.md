@@ -1,3 +1,7 @@
+> ✅ **STATUS: CONCLUÍDO** — implementado no repositório `auditorIA-api`.
+
+---
+
 Atue como um Engenheiro de Software Sênior especializado em arquiteturas multiagente de IA e desenvolvimento backend.
 
 Quero implementar um serviço web de análise estática de código impulsionado por agentes de IA (semelhante ao SonarQube) com a seguinte arquitetura:

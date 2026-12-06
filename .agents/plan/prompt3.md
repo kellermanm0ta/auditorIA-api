@@ -1,3 +1,7 @@
+> ✅ **STATUS: CONCLUÍDO** — implementado no repositório `auditorIA-mcp`.
+
+---
+
 Atue como um Engenheiro de IA especializado no Model Context Protocol (MCP) e ferramentas CLI de desenvolvimento como o OpenCode.
 
 Quero criar um **MCP Server** local que conecte minha API externa de análise de código (descrita abaixo) diretamente a um agent harness (como OpenCode, Claude Code ou Cursor), permitindo que o desenvolvedor audite seu código localmente antes mesmo de abrir um Pull Request.
