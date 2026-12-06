@@ -91,6 +91,27 @@
       </div>
     </section>
 
+    <!-- Agentes -->
+    <section class="rounded-2xl bg-white shadow-sm border border-slate-200 p-6">
+      <h2 class="text-lg font-semibold mb-3">Agentes</h2>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {% for agent in report.agents %}
+          {% set tone = {'ok': 'emerald', 'error': 'red', 'skipped': 'slate'}.get(agent.status, 'slate') %}
+          <div class="rounded-xl border border-slate-200 p-4">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono text-sm">{{ agent.agent }}</span>
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-{{ tone }}-100 text-{{ tone }}-700">{{ agent.status }}</span>
+            </div>
+            <p class="text-xs text-slate-500 mt-2">
+              {% if agent.status == 'ok' %}{{ agent.findings | length }} achado(s) · {{ agent.duration_ms }} ms
+              {% elif agent.status == 'skipped' %}Desabilitado por configuração (bypass)
+              {% else %}Erro: {{ agent.error }}{% endif %}
+            </p>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+
     <!-- Gráficos -->
     <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <div class="rounded-2xl bg-white shadow-sm border border-slate-200 p-6">

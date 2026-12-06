@@ -8,9 +8,11 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.app_config import AppConfigModel
 from app.models.finding import FindingModel
 from app.models.scan import Scan
 from app.schemas.agent_io import ConsolidatedReport, QualityGateResult, ScanSummary
+from app.schemas.config import AppConfig
 from app.schemas.findings import Finding, Severity
 
 # Peso por severidade — usado para ordenar os achados do mais grave ao mais leve.
@@ -151,3 +153,33 @@ class ScanRepository:
         scan.error = error
         scan.updated_at = datetime.now(timezone.utc)
         await self.session.commit()
+
+
+class ConfigRepository:
+    """Acesso à configuração em runtime (linha singleton ``id = 1``)."""
+
+    _SINGLETON_ID = 1
+
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def get_row(self) -> AppConfigModel | None:
+        return await self.session.get(AppConfigModel, self._SINGLETON_ID)
+
+    async def upsert(self, config: AppConfig) -> AppConfigModel:
+        row = await self.session.get(AppConfigModel, self._SINGLETON_ID)
+        if row is None:
+            row = AppConfigModel(id=self._SINGLETON_ID, data_json=config.model_dump_json())
+            self.session.add(row)
+        else:
+            row.data_json = config.model_dump_json()
+            row.updated_at = datetime.now(timezone.utc)
+        await self.session.commit()
+        await self.session.refresh(row)
+        return row
+
+    async def delete(self) -> None:
+        row = await self.session.get(AppConfigModel, self._SINGLETON_ID)
+        if row is not None:
+            await self.session.delete(row)
+            await self.session.commit()

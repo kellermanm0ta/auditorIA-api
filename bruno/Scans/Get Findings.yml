@@ -1,0 +1,32 @@
+info:
+  name: Get Findings
+  type: http
+  seq: 8
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/scans/{{scanId}}/findings"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("200 OK", function() {
+          expect(res.status).to.equal(200);
+        });
+        test("retorna lista de achados", function() {
+          expect(res.body).to.have.property("findings");
+          expect(res.body.findings).to.be.an("array");
+        });
+        test("segredos vem mascarados", function() {
+          const secret = (res.body.findings || []).find((f) => f.category === "secret");
+          if (secret && secret.metadata && secret.metadata.masked_value) {
+            expect(secret.metadata.masked_value).to.include("****");
+          }
+        });
+
+settings:
+  encodeUrl: true

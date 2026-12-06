@@ -42,3 +42,8 @@ def get_orchestrator(request: Request):
             "Serviço de análise indisponível: provedor de LLM não configurado.",
         )
     return orchestrator
+
+
+def get_config_service(request: Request):
+    """Retorna o serviço de configuração em runtime."""
+    return request.app.state.config_service

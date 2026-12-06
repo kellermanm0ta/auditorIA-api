@@ -23,7 +23,9 @@ Coleção de testes manuais da API `auditorIA-api`, no formato **OpenCollection 
 3. **Scans → Get Scan Status** — consulta status/resumo/`report_url` usando `{{scanId}}`.
 4. **Reports → Get Report** — abre o dashboard HTML.
 5. **Scans → Create Scan (Diff + Segredo)** + **Get Scan Status** — valida o Quality Gate (`failed`) e o mascaramento (`sk-proj-****678`).
-6. Casos de erro: **Sem Token (401)**, **Sem Codigo (400)**, **Nao Encontrado (404)**.
+6. **Scans → Get Findings** — lista os achados estruturados (o que o MCP consome).
+7. **Config → Get / Update / Reset** — configura o comportamento em runtime (ex.: `agents.convention.enabled=false`) e restaura o padrão.
+8. Casos de erro: **Sem Token (401)**, **Sem Codigo (400)**, **Nao Encontrado (404)**.
 
 ## Rodar via CLI
 

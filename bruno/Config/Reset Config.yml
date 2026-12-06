@@ -1,0 +1,28 @@
+info:
+  name: Reset Config
+  type: http
+  seq: 3
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/api/v1/config"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("200 OK", function() {
+          expect(res.status).to.equal(200);
+        });
+        test("volta ao default", function() {
+          expect(res.body.is_overridden).to.equal(false);
+        });
+        test("todos os agentes habilitados", function() {
+          expect(res.body.config.agents.convention.enabled).to.equal(true);
+        });
+
+settings:
+  encodeUrl: true

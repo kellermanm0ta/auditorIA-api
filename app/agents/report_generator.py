@@ -7,6 +7,7 @@ import logging
 from app.config import Settings
 from app.llm.base import LLMProvider
 from app.schemas.agent_io import ConsolidatedReport
+from app.schemas.config import AppConfig
 from app.services.report_renderer import render_report
 
 logger = logging.getLogger(__name__)
@@ -24,10 +25,11 @@ class ReportGeneratorAgent:
         self.provider = provider
         self.settings = settings
 
-    async def generate(self, report: ConsolidatedReport) -> str:
+    async def generate(self, report: ConsolidatedReport, config: AppConfig | None = None) -> str:
         """Gera o HTML do relatório (com narrativa opcional via LLM)."""
+        use_llm = config.report.llm_summary if config is not None else self.settings.report_llm_summary
         narrative: str | None = None
-        if self.settings.report_llm_summary:
+        if use_llm:
             try:
                 narrative = await self._narrative(report)
             except Exception as exc:  # noqa: BLE001

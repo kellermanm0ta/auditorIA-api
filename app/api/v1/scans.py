@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from uuid import uuid4
 
@@ -12,6 +13,7 @@ from app.api.deps import get_orchestrator, get_session, require_token
 from app.db.repository import ScanRepository
 from app.models.scan import Scan
 from app.schemas.agent_io import QualityGateResult, ScanMetadata, ScanSummary
+from app.schemas.config import AppConfigPatch
 from app.schemas.scan import ScanCreateResponse, ScanFindingsResponse, ScanStatusResponse
 from app.services.ingest import IngestError, enforce_total_limit, extract_zip, parse_diff
 from app.services.language import detect_language
@@ -45,6 +47,29 @@ def _extract_metadata(data: dict) -> ScanMetadata:
         commit_sha=_first(data, "commit_sha", "sha", "commit"),
         pr_number=pr_number,
     )
+
+
+def _parse_config_override(raw: object) -> dict | None:
+    """Valida o campo opcional `config` (objeto JSON ou string JSON) do request de scan."""
+    if raw in (None, "", {}):
+        return None
+    if isinstance(raw, (bytes, bytearray)):
+        raw = raw.decode("utf-8", errors="ignore")
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(
+                422,
+                f"Campo 'config' deve ser JSON válido: {exc}",
+            ) from exc
+    if not isinstance(raw, dict):
+        raise HTTPException(422, "Campo 'config' deve ser um objeto JSON.")
+    try:
+        patch = AppConfigPatch.model_validate(raw)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(422, f"Campo 'config' inválido: {exc}") from exc
+    return patch.model_dump(exclude_unset=True, exclude_none=True)
 
 
 async def _read_request(request: Request) -> tuple[bytes | None, str | None, dict]:
@@ -132,6 +157,7 @@ async def create_scan(
 
     files = enforce_total_limit(files, settings)
     language = detect_language([f.path for f in files])
+    config_override = _parse_config_override(metadata_raw.get("config"))
 
     # ── Persistência + disparo em background ─────────────────────────────
     scan_id = str(uuid4())
@@ -147,7 +173,7 @@ async def create_scan(
     )
 
     background_tasks.add_task(
-        orchestrator.run_scan, scan_id, metadata, files, language, mode
+        orchestrator.run_scan, scan_id, metadata, files, language, mode, config_override
     )
 
     logger.info("Scan %s criado (%d arquivos, modo=%s).", scan_id, len(files), mode)

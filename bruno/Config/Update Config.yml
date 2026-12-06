@@ -1,0 +1,39 @@
+info:
+  name: Update Config
+  type: http
+  seq: 2
+
+http:
+  method: PUT
+  url: "{{baseUrl}}/api/v1/config"
+  body:
+    type: json
+    data: |-
+      {
+        "agents": {
+          "convention": { "enabled": false }
+        },
+        "quality_gate": {
+          "fail_on_critical": true
+        }
+      }
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("200 OK", function() {
+          expect(res.status).to.equal(200);
+        });
+        test("override ativo", function() {
+          expect(res.body.is_overridden).to.equal(true);
+        });
+        test("convention desabilitado", function() {
+          expect(res.body.config.agents.convention.enabled).to.equal(false);
+        });
+
+settings:
+  encodeUrl: true

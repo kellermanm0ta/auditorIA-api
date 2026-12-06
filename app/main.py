@@ -10,11 +10,13 @@ from fastapi import FastAPI
 from app import __version__
 from app.agents.coordinator import CoordinatorAgent
 from app.agents.report_generator import ReportGeneratorAgent
+from app.api.v1 import config as config_routes
 from app.api.v1 import reports, scans
 from app.config import Settings, get_settings
 from app.db.session import Database
 from app.llm import LLMProvider, build_provider
 from app.logging import setup_logging
+from app.services.config import ConfigService
 from app.services.orchestrator import Orchestrator
 
 logger = logging.getLogger(__name__)
@@ -25,6 +27,7 @@ Serviço de análise estática de código impulsionado por agentes de IA.
 - **POST /api/v1/scans** — envia código (zip ou diff) e inicia a análise (202).
 - **GET /api/v1/scans/{scan_id}** — status, resumo e URL do relatório.
 - **GET /api/v1/scans/{scan_id}/findings** — achados estruturados do scan.
+- **GET/PUT/DELETE /api/v1/config** — configuração em runtime.
 - **GET /reports/{scan_id}** — dashboard HTML interativo.
 """
 
@@ -35,6 +38,7 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
     setup_logging()
 
     db = Database(settings.database_url)
+    config_service = ConfigService(settings)
 
     if provider is None:
         try:
@@ -50,6 +54,7 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
             session_factory=db.session_factory,
             coordinator=CoordinatorAgent(provider, settings),
             report_generator=ReportGeneratorAgent(provider, settings),
+            config_service=config_service,
         )
 
     @asynccontextmanager
@@ -71,8 +76,10 @@ def create_app(settings: Settings | None = None, provider: LLMProvider | None = 
     app.state.db = db
     app.state.provider = provider
     app.state.orchestrator = orchestrator
+    app.state.config_service = config_service
 
     app.include_router(scans.router, prefix="/api/v1")
+    app.include_router(config_routes.router, prefix="/api/v1")
     app.include_router(reports.router)
 
     @app.get("/health", tags=["meta"])

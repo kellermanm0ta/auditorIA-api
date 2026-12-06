@@ -1,0 +1,27 @@
+info:
+  name: Get Config
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/config"
+  auth:
+    type: bearer
+    token: "{{token}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("200 OK", function() {
+          expect(res.status).to.equal(200);
+        });
+        test("retorna config, defaults e is_overridden", function() {
+          expect(res.body).to.have.property("config");
+          expect(res.body).to.have.property("defaults");
+          expect(res.body).to.have.property("is_overridden");
+        });
+
+settings:
+  encodeUrl: true

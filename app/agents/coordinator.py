@@ -18,7 +18,9 @@ from app.schemas.agent_io import (
     ScanContext,
     ScanSummary,
 )
+from app.schemas.config import AppConfig
 from app.schemas.findings import Category, Finding, Severity
+from app.services.config import default_config
 from app.services.ingest import is_relevant_path
 from app.services.masking import sanitize_text
 
@@ -38,6 +40,9 @@ class CoordinatorAgent:
             SecretsAgent(provider, settings),
         ]
 
+    def _resolve_config(self, config: AppConfig | None) -> AppConfig:
+        return config if config is not None else default_config(self.settings)
+
     def filter_files(self, context: ScanContext) -> ScanContext:
         """Remove arquivos irrelevantes (node_modules, lockfiles, binários...)."""
         before = len(context.files)
@@ -47,21 +52,44 @@ class CoordinatorAgent:
             logger.info("Coordenador filtrou %d de %d arquivos irrelevantes.", removed, before)
         return context
 
-    async def run(self, context: ScanContext) -> ConsolidatedReport:
-        """Executa os especialistas em paralelo e consolida o relatório final."""
+    async def run(
+        self, context: ScanContext, config: AppConfig | None = None
+    ) -> ConsolidatedReport:
+        """Executa os especialistas habilitados em paralelo e consolida o relatório."""
+        config = self._resolve_config(config)
         context = self.filter_files(context)
 
+        active: list[BaseAgent] = []
+        skipped: list[AgentResult] = []
+        for agent in self.specialists:
+            if config.agents.is_enabled(agent.name):
+                active.append(agent)
+            else:
+                logger.info("Agente '%s' desabilitado por configuração (bypass).", agent.name)
+                skipped.append(
+                    AgentResult(
+                        agent=agent.name,
+                        status="skipped",
+                        findings=[],
+                        stats={"reason": "desabilitado por configuração"},
+                    )
+                )
+
         results = await asyncio.gather(
-            *(agent.run(context, self.semaphore) for agent in self.specialists),
+            *(agent.run(context, self.semaphore) for agent in active),
             return_exceptions=False,
         )
-        results = list(results)
+        all_results = list(results) + skipped
+        return self.consolidate(context, all_results, config)
 
-        report = self.consolidate(context, results)
-        return report
-
-    def consolidate(self, context: ScanContext, results: list[AgentResult]) -> ConsolidatedReport:
+    def consolidate(
+        self,
+        context: ScanContext,
+        results: list[AgentResult],
+        config: AppConfig | None = None,
+    ) -> ConsolidatedReport:
         """Mescla os achados, aplica dedupe/sort, sanitiza e avalia o Quality Gate."""
+        config = self._resolve_config(config)
         findings: list[Finding] = []
         for result in results:
             findings.extend(result.findings)
@@ -71,7 +99,7 @@ class CoordinatorAgent:
         findings.sort(key=lambda f: (-f.severity.weight, f.file, f.line_start or 0))
 
         summary = ScanSummary.from_findings(findings)
-        quality_gate = self.apply_quality_gate(summary)
+        quality_gate = self.apply_quality_gate(summary, config)
 
         report = ConsolidatedReport(
             scan_id=context.scan_id,
@@ -86,13 +114,16 @@ class CoordinatorAgent:
         )
         return report
 
-    def apply_quality_gate(self, summary: ScanSummary) -> QualityGateResult:
+    def apply_quality_gate(
+        self, summary: ScanSummary, config: AppConfig | None = None
+    ) -> QualityGateResult:
         """Regra de gate: reprova se houver segredo exposto ou achado crítico."""
+        config = self._resolve_config(config)
         reasons: list[str] = []
-        if self.settings.quality_gate_fail_on_any_secret and summary.secrets > 0:
+        if config.quality_gate.fail_on_any_secret and summary.secrets > 0:
             reasons.append(f"{summary.secrets} segredo(s) exposto(s) detectado(s)")
         critical = summary.by_severity.get(Severity.critical.value, 0)
-        if self.settings.quality_gate_fail_on_critical and critical > 0:
+        if config.quality_gate.fail_on_critical and critical > 0:
             reasons.append(f"{critical} problema(s) de severidade crítica")
         return QualityGateResult(passed=not reasons, reasons=reasons)
 

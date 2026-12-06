@@ -298,6 +298,24 @@ curl -X POST http://localhost:8000/api/v1/scans \
 }
 ```
 
+### `GET /api/v1/scans/{scan_id}/findings`
+Retorna os **achados estruturados** ordenados por severidade (`critical → info`), já com os segredos
+mascarados — é o que o MCP Server consome para listar os problemas ao agente.
+
+```json
+{
+  "scan_id": "...", "status": "failed",
+  "summary": { "total": 3, "secrets": 1, "code_smells": 1, "conventions": 1 },
+  "quality_gate": { "passed": false },
+  "report_url": "http://localhost:8000/reports/...",
+  "findings": [
+    { "id": "...", "category": "secret", "rule_id": "SEC-OPENAI", "severity": "critical",
+      "title": "...", "file": "src/config.py", "line_start": 2, "code_snippet": "...",
+      "suggestion": "...", "agent": "secrets", "metadata": { "masked_value": "sk-proj-****678" } }
+  ]
+}
+```
+
 ### `GET /reports/{scan_id}`
 Dashboard HTML autocontido (Tailwind + Chart.js): cards de resumo, gráficos de severidade e
 categoria, filtros por severidade/categoria/busca e detalhamento linha a linha com sugestão de correção.
@@ -320,6 +338,68 @@ ainda roda uma sanitização de defesa em profundidade sobre todos os achados.
 
 Reprova (`status=failed`) quando há **qualquer segredo exposto** ou **achado de severidade crítica**
 (configurável por `QUALITY_GATE_FAIL_ON_*`).
+
+## Configuração em runtime
+
+Além das variáveis de ambiente, o comportamento pode ser ajustado em runtime por um **recurso
+único** (`/api/v1/config`). O serviço sempre parte de um **padrão de fábrica** (derivado do `.env`);
+ao aplicar uma configuração, ela passa a valer para os **próximos scans**, e é possível **reverter**
+com um `DELETE` (*restore to default*).
+
+| Método | Rota | Ação |
+|---|---|---|
+| `GET` | `/api/v1/config` | Configuração efetiva + defaults + `is_overridden` |
+| `PUT` | `/api/v1/config` | Aplica um patch parcial (merge) |
+| `DELETE` | `/api/v1/config` | **Restore to default** (remove o override) |
+
+```bash
+TOKEN=$CODE_ANALYST_API_TOKEN
+# Desabilita o agente de convenção (bypass)
+curl -X PUT http://localhost:8000/api/v1/config \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"agents": {"convention": {"enabled": false}}}'
+
+# Restaura o padrão de fábrica
+curl -X DELETE http://localhost:8000/api/v1/config -H "Authorization: Bearer $TOKEN"
+```
+
+### Schema
+
+```json
+{
+  "agents": {
+    "code_smell": { "enabled": true },
+    "convention": { "enabled": true },
+    "secrets":    { "enabled": true }
+  },
+  "quality_gate": { "fail_on_any_secret": true, "fail_on_critical": true },
+  "report":       { "llm_summary": false }
+}
+```
+
+- Um agente com `enabled: false` é **ignorado** (bypass) e aparece no relatório com status `skipped`.
+- O `GET` retorna também `defaults` (fábrica) e `is_overridden`, para saber se há override ativo.
+
+### Override por scan
+
+O `POST /api/v1/scans` aceita um campo opcional **`config`** (mesmo formato, parcial) que vale
+**apenas para aquele scan**, sem alterar a configuração global:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/scans \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"diff":"...", "config": {"agents": {"secrets": {"enabled": false}}}}'
+```
+
+### Contrato para o MCP
+
+Os tools do MCP Server mapeiam 1:1 nos endpoints acima (JSON simples + Bearer):
+
+| Tool MCP | Endpoint |
+|---|---|
+| `get_project_config` | `GET /api/v1/config` |
+| `update_project_config` | `PUT /api/v1/config` |
+| `reset_project_config` | `DELETE /api/v1/config` |
 
 ## Como rodar
 
