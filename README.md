@@ -6,6 +6,7 @@ com orquestração **multiagente** assíncrona e relatório HTML interativo.
 - **Stack:** Python 3.11+ · FastAPI · Pydantic v2 · SQLAlchemy async · SQLite (trocável por PostgreSQL)
 - **LLM:** abstração multi-provider (OpenAI · Anthropic · OpenRouter)
 - **Execução:** `asyncio` + FastAPI `BackgroundTasks` (sem broker, escala depois para fila se preciso)
+- **Integrações:** MCP Server ([`auditorIA-mcp`](https://github.com/kellermanm0ta/auditorIA-mcp)) e coleção de testes Bruno em [`bruno/`](bruno/)
 
 ---
 
@@ -13,8 +14,8 @@ com orquestração **multiagente** assíncrona e relatório HTML interativo.
 
 ```
                     ┌────────────────────────────────────────────────────────┐
-   CI/CD (prompt2)  │                        auditorIA-api                     │
-   MCP Server(p3)   │                                                        │
+   CI/CD            │                        auditorIA-api                     │
+   MCP Server       │                                                        │
         │           │  POST /api/v1/scans ──► 202 {scan_id}                   │
         └──────────►│         │                                              │
                     │         ▼                                              │
@@ -223,39 +224,45 @@ flowchart TD
 | Especialistas | `app/agents/{code_smell,convention,secrets}.py` |
 | Base (prompt, parse, retry, isolamento) | `app/agents/base.py` |
 | Mascaramento de segredos | `app/services/masking.py` |
+| Configuração em runtime | `app/api/v1/config.py` + `app/services/config.py` |
 | Renderização do relatório | `app/services/report_renderer.py` + `app/agents/report_generator.py` |
 
 ## Estrutura de diretórios
 
 ```
-app/
-├── main.py                 # application factory + lifespan
-├── config.py               # Settings (pydantic-settings)
-├── logging.py
-├── api/
-│   ├── deps.py             # auth Bearer, sessão de DB, orquestrador
-│   └── v1/
-│       ├── scans.py        # POST/GET /api/v1/scans
-│       └── reports.py      # GET /reports/{scan_id}
-├── models/                 # ORM: Scan, FindingModel
-├── db/                     # Database (engine async) + ScanRepository
-├── schemas/                # Pydantic: findings, agent_io, scan
-├── llm/                    # LLMProvider + OpenAI/Anthropic/OpenRouter + factory
-├── agents/
-│   ├── base.py             # BaseAgent (prompt + parse + retry + isolamento)
-│   ├── coordinator.py      # Coordenador (fan-out paralelo + Quality Gate)
-│   ├── code_smell.py
-│   ├── convention.py
-│   ├── secrets.py          # regex + LLM, com mascaramento obrigatório
-│   └── report_generator.py
-├── services/
-│   ├── ingest.py           # zip / diff / filtro / hardening
-│   ├── language.py         # detecção de linguagem
-│   ├── masking.py          # 🔒 redaction de segredos (regra crítica)
-│   ├── report_renderer.py  # Jinja2 → HTML
-│   └── orchestrator.py     # pipeline assíncrono
-└── templates/
-    └── report.html.jinja   # dashboards autocontidos
+auditorIA-api/
+├── app/
+│   ├── main.py                       # application factory + lifespan
+│   ├── config.py                     # Settings (pydantic-settings)
+│   ├── logging.py
+│   ├── api/
+│   │   ├── deps.py                   # auth Bearer, sessão de DB, orquestrador, config
+│   │   └── v1/
+│   │       ├── scans.py              # POST/GET /api/v1/scans + /{id}/findings
+│   │       ├── config.py             # GET/PUT/DELETE /api/v1/config
+│   │       └── reports.py            # GET /reports/{scan_id}
+│   ├── models/                       # ORM: Scan, FindingModel, AppConfigModel
+│   ├── db/                           # Database (engine async) + ScanRepository + ConfigRepository
+│   ├── schemas/                      # Pydantic: findings, agent_io, scan, config
+│   ├── llm/                          # LLMProvider + OpenAI/Anthropic/OpenRouter + factory
+│   ├── agents/
+│   │   ├── base.py                   # BaseAgent (prompt + parse tolerante + retry + isolamento)
+│   │   ├── coordinator.py            # Coordenador (fan-out paralelo + Quality Gate)
+│   │   ├── code_smell.py
+│   │   ├── convention.py
+│   │   ├── secrets.py                # regex + LLM, com mascaramento obrigatório
+│   │   └── report_generator.py
+│   ├── services/
+│   │   ├── ingest.py                 # zip / diff / filtro / hardening
+│   │   ├── language.py               # detecção de linguagem
+│   │   ├── masking.py                # 🔒 redaction de segredos (regra crítica)
+│   │   ├── config.py                 # configuração em runtime (defaults / merge / reset)
+│   │   ├── report_renderer.py        # Jinja2 → HTML
+│   │   └── orchestrator.py           # pipeline assíncrono
+│   └── templates/
+│       └── report.html.jinja         # dashboards autocontidos
+├── tests/                            # pytest (50 testes; FakeLLMProvider determinístico)
+└── bruno/                            # coleção Bruno (OpenCollection YAML) para testes manuais
 ```
 
 ## Modelo de dados trocado entre agentes
@@ -380,7 +387,7 @@ curl -X DELETE http://localhost:8000/api/v1/config -H "Authorization: Bearer $TO
 }
 ```
 
-- Um agente com `enabled: false` é **ignorado** (bypass) e aparece no relatório com status `skipped`.
+- Um agente com `enabled: false` é **ignorado** (bypass) e aparece no relatório como `bypass`.
 - O `GET` retorna também `defaults` (fábrica) e `is_overridden`, para saber se há override ativo.
 
 ### Override por scan
@@ -416,6 +423,12 @@ uvicorn app.main:app --reload
 - Docs interativas: http://localhost:8000/docs
 - Health: http://localhost:8000/health
 
+### Coleção de testes (Bruno)
+
+A pasta [`bruno/`](bruno/) traz uma coleção **OpenCollection YAML** com requests prontos (Health,
+Scans, Findings, Config, Reports) e testes embutidos. Abra a pasta no [Bruno](https://www.usebruno.com/),
+selecione o ambiente **Local** e rode — ou pela CLI: `bru run bruno --env Local`.
+
 ### Docker
 
 ```bash
@@ -425,12 +438,13 @@ docker run -p 8000:8000 -e OPENAI_API_KEY=... -e CODE_ANALYST_API_TOKEN=... audi
 
 ## Testes
 
-```bash
-pytest -q
-```
+A suíte usa um `FakeLLMProvider` determinístico (sem custo de tokens) e cobre: endpoints
+(scans/findings/config), ingestão (zip/diff/filtro), mascaramento de segredos, **parsing tolerante**
+das saídas do LLM e orquestração/Quality Gate.
 
-A suíte usa um `FakeLLMProvider` determinístico (sem custo de tokens) e cobre: endpoints,
-ingestão (zip/diff/filtro), mascaramento de segredos e orquestração/Quality Gate.
+```bash
+pytest -q        # 50 testes
+```
 
 ## Configuração (variáveis de ambiente)
 
@@ -440,18 +454,25 @@ ingestão (zip/diff/filtro), mascaramento de segredos e orquestração/Quality G
 | `PUBLIC_BASE_URL` | `http://localhost:8000` | Base para montar o `report_url` |
 | `DATABASE_URL` | `sqlite+aiosqlite:///./data/auditoria.db` | SQLAlchemy async URL |
 | `LLM_PROVIDER` | `openai` | `openai` \| `anthropic` \| `openrouter` |
-| `LLM_MODEL` | `gpt-4o-mini` | Modelo usado pelos agentes |
+| `LLM_MODEL` | `gpt-4o-mini` | Modelo usado pelos agentes (slug do provedor) |
+| `LLM_TIMEOUT` | `120` | Timeout por chamada de LLM (s) |
 | `LLM_MAX_CONCURRENCY` | `4` | Chamadas LLM simultâneas |
 | `LLM_MAX_RETRIES` | `3` | Tentativas por agente (backoff exponencial) |
-| `MAX_UPLOAD_BYTES` | `20971520` | Limite de upload |
-| `MAX_FILES` / `MAX_CHARS_PER_FILE` | `200` / `40000` | Limites de ingestão |
+| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `OPENROUTER_API_KEY` | — | Chave do provedor selecionado |
+| `MAX_UPLOAD_BYTES` | `20971520` | Limite de upload (20 MB) |
+| `MAX_FILES` | `200` | Nº máximo de arquivos analisados |
+| `MAX_CHARS_PER_FILE` | `40000` | Trunca cada arquivo |
+| `MAX_TOTAL_CHARS` | `600000` | Orçamento total de caracteres enviados ao LLM |
+| `SCAN_TIMEOUT_SECONDS` | `300` | Timeout global do pipeline |
 | `QUALITY_GATE_FAIL_ON_ANY_SECRET` | `true` | Reprova se houver segredo |
 | `QUALITY_GATE_FAIL_ON_CRITICAL` | `true` | Reprova se houver achado crítico |
 | `REPORT_LLM_SUMMARY` | `false` | Gera resumo executivo narrativo via LLM |
 
-## Roadmap
+## Ecossistema
 
-- **prompt2** — workflow reutilizável do GitHub Actions (diff em PR, `source.zip` em push, polling + Quality Gate).
-- **prompt3** — MCP Server local (`analyze_local_changes`, `analyze_directory`, `get_scan_report`).
+- ✅ **API** (este repositório) — serviço de análise estática multiagente.
+- ✅ **MCP Server** — [`auditorIA-mcp`](https://github.com/kellermanm0ta/auditorIA-mcp): tools
+  `analyze_local_changes`, `analyze_directory`, `get_scan_report` + `get/update/reset_project_config`.
+- ⏳ **GitHub Actions** — workflow reutilizável (diff em PR, `source.zip` em push, polling + Quality Gate) — ainda não implementado.
 
-Ambos consomem exatamente os endpoints implementados aqui.
+Todos consomem exatamente os endpoints implementados aqui.
