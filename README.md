@@ -40,6 +40,106 @@ com orquestração **multiagente** assíncrona e relatório HTML interativo.
  GET /api/v1/scans/{id}   GET /reports/{id}
 ```
 
+## Orquestração dos agentes
+
+O fluxo é **assíncrono e em duas fases**: a API responde `202` imediatamente e o pipeline roda em
+background. O **Coordenador** faz *fan-out* paralelo para os 3 especialistas e só então consolida e
+aplica o Quality Gate.
+
+### Diagrama de sequência
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor C as Cliente (CI/CD · MCP)
+    participant API as API FastAPI
+    participant BG as BackgroundTask
+    participant O as Orchestrator
+    participant CO as Coordenador
+    participant CS as CodeSmell
+    participant CV as Convenção
+    participant SE as Secrets
+    participant LLM as LLM Provider
+    participant RG as Report Generator
+    participant DB as SQLite
+
+    C->>API: POST /api/v1/scans (zip | diff + metadados)
+    API->>API: auth + validação + ingestão + filtro + linguagem
+    API->>DB: INSERT Scan (status=processing)
+    API-->>C: 202 { scan_id }
+    API->>BG: add_task(run_scan)
+    BG->>O: run_scan(scan_id, metadata, files, language, mode)
+    O->>CO: run(ScanContext)  [asyncio.timeout]
+
+    par Fan-out paralelo (asyncio.gather + Semaphore)
+        CO->>CS: run()
+        CS->>LLM: complete_json(findings)
+        LLM-->>CS: JSON
+    and
+        CO->>CV: run()
+        CV->>LLM: complete_json(findings)
+        LLM-->>CV: JSON
+    and
+        CO->>SE: run()
+        SE->>SE: regex scan + mask_secret() [redaction]
+        SE->>LLM: complete_json(findings)
+        LLM-->>SE: JSON
+    end
+
+    CS-->>CO: AgentResult (findings, status, stats)
+    CV-->>CO: AgentResult
+    SE-->>CO: AgentResult
+    CO->>CO: sanitize > dedupe > sort > summary > Quality Gate
+    CO-->>O: ConsolidatedReport
+    O->>RG: generate(report)
+    RG->>RG: (opcional) narrativa LLM + Jinja2 > HTML
+    RG-->>O: report_html
+    O->>DB: UPDATE Scan + INSERT Findings
+    C->>API: GET /api/v1/scans/{scan_id} (polling)
+    API->>DB: SELECT Scan
+    API-->>C: status + summary + report_url
+```
+
+### Fluxo por estágios (com o contrato que trafega)
+
+```
+┌─ Estágio ─────────────────┬─ Contrato que trafega ─────────────────────────────────┐
+│ 1. Ingestão               │ bytes (zip) | diff text   ─►  ScannedFile[]             │
+│    e filtro de ruído      │ (remove .git, node_modules, lockfiles, binários)       │
+│ 2. Fan-out paralelo       │ ScanContext               ─►  AgentResult[3]            │
+│    (Coordenador)          │ (3 especialistas + Semaphore de concorrência)          │
+│ 3. Consolidação + Gate    │ AgentResult[3]            ─►  ConsolidatedReport         │
+│    (Coordenador)          │ (sanitize → dedupe → sort → summary → quality_gate)    │
+│ 4. Relatório              │ ConsolidatedReport        ─►  HTML autocontido           │
+│    (Report Generator)     │ (Jinja2 + Tailwind + Chart.js)                         │
+│ 5. Persistência           │ ConsolidatedReport + HTML ─►  Scan/Finding (SQLite)     │
+└───────────────────────────┴─────────────────────────────────────────────────────────┘
+```
+
+### Propriedades de robustez
+
+- **Isolamento de falhas:** cada especialista roda dentro de `BaseAgent.run()` e devolve um
+  `AgentResult` com `status = ok | error`; uma falha (ex.: erro do LLM) **não** derruba os demais.
+- **Retry com backoff:** cada chamada de LLM usa `tenacity` (`LLM_MAX_RETRIES`, backoff exponencial).
+- **Concorrência limitada:** um `asyncio.Semaphore` (`LLM_MAX_CONCURRENCY`) controla quantas chamadas
+  de LLM acontecem ao mesmo tempo.
+- **Timeout global:** `Orchestrator` envolve o pipeline em `asyncio.timeout` (`SCAN_TIMEOUT_SECONDS`);
+  ao estourar, o scan vira `failed` com o erro registrado.
+- **Mascaramento antes da escrita:** o `SecretsAgent` aplica `mask_secret()` na origem e o Coordenador
+  roda uma sanitização de defesa em profundidade — nada sensível chega ao banco nem ao HTML.
+
+### Onde está no código
+
+| Etapa | Arquivo |
+|---|---|
+| Enfileira o pipeline (`202`) | `app/api/v1/scans.py` |
+| Pipeline assíncrono + timeout | `app/services/orchestrator.py` |
+| Fan-out paralelo + consolidação + gate | `app/agents/coordinator.py` |
+| Especialistas | `app/agents/{code_smell,convention,secrets}.py` |
+| Base (prompt, parse, retry, isolamento) | `app/agents/base.py` |
+| Mascaramento de segredos | `app/services/masking.py` |
+| Renderização do relatório | `app/services/report_renderer.py` + `app/agents/report_generator.py` |
+
 ## Estrutura de diretórios
 
 ```
