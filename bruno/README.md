@@ -15,6 +15,7 @@ Coleção de testes manuais da API `auditorIA-api`, no formato **OpenCollection 
 | `baseUrl` | `http://localhost:8000` | URL base da API |
 | `token` | `dev-token-change-me` | Bearer token (marcado como `secret`) |
 | `scanId` | `""` | Preenchido automaticamente pelos requests de criação |
+| `sourceZip` | `caminho/para/source.zip` | Arquivo `.zip` do request **Create Scan (Zip)** — ajuste localmente |
 
 ## Fluxo de teste sugerido
 
@@ -38,4 +39,4 @@ bru run . --env Local
 
 - Rotas `/api/v1/*` exigem `Authorization: Bearer <token>`; `/reports/*` e `/health` são públicas.
 - Os corpos de scan usam `form-urlencoded` (a API aceita `diff` + metadados nativamente).
-- No request **Create Scan (Zip)**, selecione o arquivo `.zip` pela UI do Bruno (binding de arquivo multipart).
+- No request **Create Scan (Zip)**, o arquivo é referenciado pela variável `{{sourceZip}}` — defina o caminho na sua cópia local do ambiente (ou selecione o arquivo pela UI do Bruno).

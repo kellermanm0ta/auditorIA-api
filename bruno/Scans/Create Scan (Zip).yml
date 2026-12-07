@@ -18,7 +18,7 @@ http:
       - name: source
         type: file
         value:
-          - /home/kellerman/Projetos/backend/gen-ai-for-java-devs/vertex-ai-rest-api/vertex-ai-rest-api.zip
+          - "{{sourceZip}}"
         contentType: application/zip
   auth:
     type: bearer

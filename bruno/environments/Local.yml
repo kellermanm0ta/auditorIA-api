@@ -9,3 +9,6 @@ variables:
   - name: scanId
     value: a691c92e-e544-4531-93b2-f526c794aeb0
     description: ""
+  - name: sourceZip
+    value: caminho/para/source.zip
+    description: "Caminho do .zip usado pelo request Create Scan (Zip) — ajuste localmente"
